@@ -24,3 +24,7 @@ backend/**/*.db
 # Editor files
 .vscode/
 backend/secrets/
+
+# Python virtual environment
+venv/
+backend/venv/
