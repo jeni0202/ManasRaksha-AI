@@ -23,3 +23,4 @@ backend/**/*.db
 
 # Editor files
 .vscode/
+backend/secrets/
