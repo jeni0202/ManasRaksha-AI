@@ -1,0 +1,25 @@
+# Frontend dependencies and build files
+frontend/node_modules/
+frontend/.next/
+frontend/tsconfig.tsbuildinfo
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+frontend/.env*
+!frontend/.env.example
+backend/.env*
+!backend/.env.example
+
+# Backend Python files
+backend/venv/
+backend/__pycache__/
+backend/**/*.pyc
+
+# Local databases
+backend/*.db
+backend/**/*.db
+
+# Editor files
+.vscode/

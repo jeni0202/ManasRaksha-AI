@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+:root {
+  --mr-primary: #174b35;
+  --mr-primary-hover: #113827;
+  --mr-secondary: #8baf96;
+  --mr-background: #ffffff;
+  --mr-soft-bg: #f5f8f5;
+  --mr-text: #26332b;
+  --mr-text-muted: #55665c;
+  --mr-accent: #e5f0e7;
+  --mr-border: #dce7df;
+}
+
+@theme inline {
+  --color-background: var(--mr-background);
+  --color-foreground: var(--mr-text);
+  --color-primary: var(--mr-primary);
+  --color-secondary: var(--mr-secondary);
+  --color-soft: var(--mr-soft-bg);
+  --color-accent: var(--mr-accent);
+  --color-border-sage: var(--mr-border);
+  --font-sans: var(--font-sans-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-serif-lora), ui-serif, Georgia, serif;
+  --font-mono: var(--font-mono-jetbrains), ui-monospace, SFMono-Regular, monospace;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--mr-background);
+  color: var(--mr-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom subtle scrollbar for luxury healthcare feel */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f5f8f5;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c7d8cd;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #8baf96;
+}
