@@ -23,3 +23,5 @@ backend/**/*.db
 
 # Editor files
 .vscode/
+
+backend/.venv/
