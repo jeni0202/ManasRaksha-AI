@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 _test_directory = tempfile.TemporaryDirectory(prefix="manasraksha-tests-")
 _database_path = Path(_test_directory.name) / "integration.db"
@@ -19,18 +20,30 @@ os.environ["MANASRAKSHA_DEMO_VICTIM_PASSWORD"] = "test-victim-password-01"
 
 from fastapi.testclient import TestClient
 
-from main import app
+import database as database_module
+import firestore_database
+from main import _cors_origins, app
+from test_firestore_database import FakeFirestore
 
 
 class ProtectedApiWorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        fake_firestore = FakeFirestore()
+        cls.firestore_patches = (
+            patch.object(database_module, "db", fake_firestore),
+            patch.object(firestore_database, "db", fake_firestore),
+        )
+        for firestore_patch in cls.firestore_patches:
+            firestore_patch.start()
         cls.client = TestClient(app)
         cls.client.__enter__()
 
     @classmethod
     def tearDownClass(cls) -> None:
         cls.client.__exit__(None, None, None)
+        for firestore_patch in reversed(cls.firestore_patches):
+            firestore_patch.stop()
         _test_directory.cleanup()
 
     def login(self, username: str, password: str, role: str) -> dict[str, str]:
@@ -40,6 +53,30 @@ class ProtectedApiWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200, response.text)
         return {"Authorization": f"Bearer {response.headers['x-access-token']}"}
+
+    def test_cors_origins_are_configurable_and_explicit(self) -> None:
+        previous = os.environ.get("MANASRAKSHA_CORS_ORIGINS")
+        try:
+            os.environ.pop("MANASRAKSHA_CORS_ORIGINS", None)
+            self.assertEqual(
+                _cors_origins(),
+                ["http://localhost:3000", "http://127.0.0.1:3000"],
+            )
+            os.environ["MANASRAKSHA_CORS_ORIGINS"] = (
+                " https://frontend.example.com/ , https://admin.example.com "
+            )
+            self.assertEqual(
+                _cors_origins(),
+                ["https://frontend.example.com", "https://admin.example.com"],
+            )
+            os.environ["MANASRAKSHA_CORS_ORIGINS"] = "*"
+            with self.assertRaises(RuntimeError):
+                _cors_origins()
+        finally:
+            if previous is None:
+                os.environ.pop("MANASRAKSHA_CORS_ORIGINS", None)
+            else:
+                os.environ["MANASRAKSHA_CORS_ORIGINS"] = previous
 
     def test_role_isolation_persistence_and_existing_workflows(self) -> None:
         self.assertEqual(self.client.get("/health").status_code, 200)

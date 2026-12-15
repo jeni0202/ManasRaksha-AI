@@ -1,7 +1,5 @@
-"""SQLite state model and synthetic-only starter data.
+"""Synthetic-only starter data for SQLite development and Firestore deployments.
 
-This demo stores one JSON document in SQLite to keep the initial persistence
-layer easy to inspect. Replace it with normalized tables before production use.
 All included records are fictional and contain no real beneficiary identities.
 """
 

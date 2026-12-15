@@ -61,7 +61,7 @@ ManasRaksha AI is a multilingual, trauma-informed well-being and care-coordinati
 | Forms and validation | React Hook Form, Zod, `@hookform/resolvers` | Form state, client-side input validation, and API response-shape validation |
 | Charts | Recharts | Well-being, district trend, and zone visualizations |
 | API | Python 3.11+, FastAPI, Pydantic 2, Uvicorn | JSON endpoints, request validation, OpenAPI documentation, local ASGI server |
-| Persistence | SQLite (Python standard library) | Accounts, private victim records, counsellor notes, interventions, audit events, and shared synthetic state |
+| Persistence | Firestore (Cloud Run), SQLite (local development), Firebase Admin SDK | Cloud data persistence and local development/test storage |
 | Tests | Python `unittest`, FastAPI `TestClient` | API workflows, persistence, validation, authentication, and role-boundary checks |
 
 ## How the application works
@@ -70,7 +70,7 @@ ManasRaksha AI is a multilingual, trauma-informed well-being and care-coordinati
 2. **The user signs in or registers.** The login endpoint checks the username, password, and selected role. Victim registration creates an anonymous profile and returns an access token.
 3. **The browser stores the API token for the current tab/session.** The frontend reads the `X-Access-Token` response header and sends later requests as `Authorization: Bearer <token>`.
 4. **The API checks both identity and role.** Protected endpoints require a valid, unexpired token and the role authorized for that endpoint.
-5. **The API reads or writes SQLite.** Victim data is scoped to the signed-in anonymous profile; counsellor and district operations are role-gated.
+5. **The API persists data.** Local development uses SQLite for account/shared state and Firestore for victim records; Cloud Run uses Firestore for all persistent state. Victim data is scoped to the signed-in anonymous profile; counsellor and district operations are role-gated.
 6. **The UI validates API responses.** The frontend uses Zod schemas before treating responses as portal data and displays errors rather than silently pretending failed requests succeeded.
 
 ### Well-being decision-support rules
@@ -93,7 +93,8 @@ These are illustrative thresholds for a demo. They are not validated clinical cr
 ├── backend/
 │   ├── main.py                 # FastAPI app, lifecycle, CORS, error handlers
 │   ├── authentication.py       # Password hashing, bearer tokens, role checks
-│   ├── database.py             # SQLite schema, persistence, migrations, audit log
+│   ├── database.py             # Local SQLite and Cloud Run persistence dispatch
+│   ├── firestore_database.py   # Firestore-backed Cloud Run persistence
 │   ├── models.py               # Initial synthetic case and aggregate data
 │   ├── schemas.py              # Pydantic request/response models and constraints
 │   ├── routers/
@@ -192,7 +193,12 @@ The usernames can be changed with `MANASRAKSHA_COUNSELLOR_USERNAME` and `MANASRA
 | `MANASRAKSHA_DISTRICT_USERNAME` | No | Bootstrap district username; defaults to `DIST-DEMO-04` |
 | `MANASRAKSHA_DISTRICT_PASSWORD` | Yes | Bootstrap district password; minimum 12 characters |
 | `MANASRAKSHA_DEMO_VICTIM_PASSWORD` | Yes | Password for the initial `MR-ANON-4821` account; minimum 12 characters |
-| `MANASRAKSHA_DB_PATH` | No | SQLite file path; defaults to `backend/manasraksha_demo.db` |
+| `MANASRAKSHA_DB_PATH` | No | SQLite local-development path; defaults to `backend/manasraksha_demo.db` |
+| `MANASRAKSHA_CORS_ORIGINS` | No | Comma-separated frontend origins; defaults to the two localhost development origins |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | Optional | Local/alternative service-account JSON stored as a private secret |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Optional alternative | Path to a mounted service-account JSON file; local default is `backend/secrets/firebase-service-account.json` |
+| `FIREBASE_PROJECT_ID` | Required on Cloud Run | Google Cloud project containing Firestore |
+| `MANASRAKSHA_PERSISTENCE` | Set to `firestore` for Cloud Run | Selects Firestore for all backend persistence; Cloud Run enforces this automatically |
 
 ### Frontend environment variables
 
@@ -329,14 +335,15 @@ Report snapshot fields: `id`, `title`, `period`, `generatedDate`, `scope`, `summ
 
 ## Data, authentication, and privacy
 
-- **Persistence:** SQLite is durable across API restarts. The default database is `backend/manasraksha_demo.db`; change it with `MANASRAKSHA_DB_PATH`.
+- **Persistence:** local development uses SQLite at `backend/manasraksha_demo.db` by default. Cloud Run uses Firestore for all application state, so no local disk persistence is required.
 - **Stored records:** accounts, victim profiles, check-ins, well-being analyses, support requests, counsellor notes, interventions, audit events, and shared synthetic case/aggregate state.
 - **Passwords:** stored as salted PBKDF2-HMAC-SHA256 hashes, not plaintext.
 - **Tokens:** HMAC-signed bearer tokens expire after eight hours. Tokens are role-scoped and checked against the current account record. There is no refresh-token endpoint.
 - **Browser storage:** the API token is held in tab-scoped `sessionStorage`; the UI language and demo display-session metadata use browser `localStorage`.
 - **Role boundaries:** victim endpoints operate on the authenticated user's anonymous profile. Counsellor endpoints require the counsellor role. District endpoints require the district role and return aggregate/report data only.
 - **Audit trail:** records account/role, action, resource type/ID, timestamp, and minimal metadata. It is designed not to store passwords, check-in text, or counsellor note text in audit details.
-- **CORS:** the API currently allows the frontend origins `http://localhost:3000` and `http://127.0.0.1:3000`. If you run the frontend on a different origin, update the CORS configuration in `backend/main.py`.
+- **CORS:** the API allows the two localhost origins by default. Set `MANASRAKSHA_CORS_ORIGINS` to a comma-separated list of exact frontend origins when deployed; wildcard origins are rejected.
+- **Firebase:** Cloud Run uses its attached service account (Application Default Credentials) and `FIREBASE_PROJECT_ID`. Local development can use `FIREBASE_SERVICE_ACCOUNT_JSON`, `GOOGLE_APPLICATION_CREDENTIALS`, or the ignored `backend/secrets/firebase-service-account.json`. Never commit service-account credentials.
 - **Environment files:** `.env.example` files are templates, not automatically loaded configuration. Use private process environment variables or a suitable local secret manager; do not commit real keys or passwords.
 
 ## Validation and tests
@@ -348,7 +355,7 @@ Set-Location .\backend
 .\venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The API tests cover login, protected access, role boundaries, registration, check-ins, support requests, notes, interventions, aggregate reports, persistence across app restarts, audit metadata, and validation failures. They use a temporary SQLite database.
+The API tests cover login, protected access, role boundaries, registration, check-ins, support requests, notes, interventions, aggregate reports, persistence across app restarts, audit metadata, and validation failures. They use a temporary SQLite database and an isolated in-memory Firestore test double.
 
 Run frontend checks:
 
@@ -357,6 +364,52 @@ Set-Location .\frontend
 npm run lint
 npm run build
 ```
+
+## Deploy a demonstration (Vercel + Cloud Run)
+
+The Cloud Run service uses Firestore for **all** backend persistence. It uses
+the Cloud Run runtime service account through Application Default Credentials;
+do not upload a Firebase service-account key.
+
+1. In Google Cloud, enable Cloud Run, Cloud Build, Artifact Registry, Secret
+   Manager, and Firestore APIs. Create a Firestore database in Native mode.
+2. Create a dedicated Cloud Run runtime service account. Grant it
+   `roles/datastore.user` on the Firestore project and
+   `roles/secretmanager.secretAccessor` for the secrets it must read.
+3. Store `MANASRAKSHA_SECRET_KEY` (at least 32 random characters) and the three
+   bootstrap passwords (each at least 12 characters) in Secret Manager. In
+   Cloud Run, map them to environment variables with the same names. Do not
+   commit or paste their values into source files or deployment commands.
+4. Deploy the backend from the repository root:
+
+   ```text
+   gcloud run deploy manasraksha-api --source backend --region YOUR_REGION --service-account YOUR_RUNTIME_SERVICE_ACCOUNT --allow-unauthenticated
+   ```
+
+   Configure these non-secret environment variables on the Cloud Run service:
+   `FIREBASE_PROJECT_ID=YOUR_PROJECT_ID`,
+   `MANASRAKSHA_PERSISTENCE=firestore`, and
+   `MANASRAKSHA_CORS_ORIGINS=https://YOUR_VERCEL_DOMAIN`. The API is publicly
+   reachable so the browser can call it; API routes still enforce bearer-token
+   authentication and role checks. Cloud Run automatically supplies its port.
+5. Import this repository into Vercel with `frontend` as the project root.
+   Configure `NEXT_PUBLIC_API_BASE_URL` to the Cloud Run service's HTTPS URL and
+   `NEXT_PUBLIC_USE_DEMO_FALLBACK=false`, then deploy.
+6. If Vercel assigns a different production domain, update
+   `MANASRAKSHA_CORS_ORIGINS` on Cloud Run to that exact origin (scheme and
+   hostname, no trailing slash) and redeploy/restart the API.
+
+Firestore stores accounts, demo/counsellor state, audit events, and victim
+workspaces in Cloud Run mode, so instance restarts do not rely on local disk.
+Existing local SQLite records are not automatically imported into the Cloud
+Run Firestore database; a new deployment initializes the synthetic demo state.
+For local development, SQLite remains the default for accounts and shared
+state. The deployment is for synthetic demonstration data only; it is not
+approval to store real personal or health data.
+
+This is deployment guidance for a synthetic demonstration only, not approval
+for real personal or health data. Review the prototype limits below before
+making it publicly accessible.
 
 ## Known prototype limits
 

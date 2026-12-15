@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 import logging
+import os
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,6 +14,25 @@ from database import initialize_database
 from routers import auth, counsellor, district, victim
 
 logger = logging.getLogger("manasraksha.api")
+
+DEFAULT_CORS_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
+
+
+def _cors_origins() -> list[str]:
+    configured_origins = os.getenv("MANASRAKSHA_CORS_ORIGINS")
+    if configured_origins is None:
+        return list(DEFAULT_CORS_ORIGINS)
+
+    origins = [
+        origin.strip().rstrip("/")
+        for origin in configured_origins.split(",")
+        if origin.strip()
+    ]
+    if not origins or "*" in origins:
+        raise RuntimeError(
+            "MANASRAKSHA_CORS_ORIGINS must contain one or more explicit origins."
+        )
+    return origins
 
 
 @asynccontextmanager
@@ -34,7 +54,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

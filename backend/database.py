@@ -1,4 +1,4 @@
-"""SQLite persistence for accounts, private victim workspaces, and demo metrics."""
+"""Local SQLite persistence and Firestore persistence dispatch for Cloud Run."""
 
 import json
 import os
@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any, Generator, TypeVar
 
 from firebase_admin import firestore
+from google.cloud.firestore_v1.base_query import FieldFilter
+import firestore_database
 from firebase_config import db
 from models import DEFAULT_STATE, STATE_KEY
 
@@ -166,7 +168,7 @@ def _firestore_victim_records(
 ) -> list[Any]:
     return list(
         db.collection(collection_name)
-        .where("victimId", "==", victim_id)
+        .where(filter=FieldFilter("victimId", "==", victim_id))
         .stream()
     )
 
@@ -434,7 +436,7 @@ def _store_victim_data(
         )
 
 
-def initialize_database() -> None:
+def _sqlite_initialize_database() -> None:
     """Create relational tables and migrate victim rows from the legacy state blob."""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with _connect() as connection:
@@ -544,7 +546,7 @@ def initialize_database() -> None:
             _save_state(connection, state)
 
 
-def read_state() -> dict[str, Any]:
+def _sqlite_read_state() -> dict[str, Any]:
     """Read shared synthetic cases and aggregate/report data, never victim profiles."""
     with _connect() as connection:
         state = _state_row(connection)
@@ -554,7 +556,7 @@ def read_state() -> dict[str, Any]:
     return state
 
 
-def update_state(
+def _sqlite_update_state(
     mutator: Callable[[dict[str, Any]], StateT],
     *,
     actor_id: str,
@@ -580,7 +582,7 @@ def update_state(
         return result
 
 
-def record_audit(
+def _sqlite_record_audit(
     *,
     actor_id: str | None,
     actor_role: str | None,
@@ -599,7 +601,7 @@ def record_audit(
         )
 
 
-def list_audit_events(limit: int = 100) -> list[dict[str, Any]]:
+def _sqlite_list_audit_events(limit: int = 100) -> list[dict[str, Any]]:
     with _connect() as connection:
         rows = connection.execute(
             "SELECT occurred_at, actor_id, actor_role, action, resource_type, "
@@ -609,7 +611,7 @@ def list_audit_events(limit: int = 100) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def create_account(
+def _sqlite_create_account(
     username: str,
     password_hash: str,
     role: str,
@@ -640,7 +642,7 @@ def create_account(
     return {key: value for key, value in account.items() if key != "passwordHash"}
 
 
-def get_account_by_username(username: str) -> dict[str, Any] | None:
+def _sqlite_get_account_by_username(username: str) -> dict[str, Any] | None:
     with _connect() as connection:
         row = connection.execute(
             "SELECT account_id, username, password_hash, role, anonymous_id, created_at "
@@ -650,7 +652,7 @@ def get_account_by_username(username: str) -> dict[str, Any] | None:
     return dict(row) if row is not None else None
 
 
-def get_account_by_id(account_id: str) -> dict[str, Any] | None:
+def _sqlite_get_account_by_id(account_id: str) -> dict[str, Any] | None:
     with _connect() as connection:
         row = connection.execute(
             "SELECT account_id, username, password_hash, role, anonymous_id, created_at "
@@ -660,7 +662,7 @@ def get_account_by_id(account_id: str) -> dict[str, Any] | None:
     return dict(row) if row is not None else None
 
 
-def bootstrap_account(
+def _sqlite_bootstrap_account(
     username: str,
     password_hash: str,
     role: str,
@@ -675,7 +677,7 @@ def bootstrap_account(
     create_account(username, password_hash, role, anonymous_id)
 
 
-def create_victim_registration(
+def _sqlite_create_victim_registration(
     profile: dict[str, Any],
     case: dict[str, Any],
     password_hash: str,
@@ -737,7 +739,7 @@ def create_victim_registration(
     }
 
 
-def read_victim_workspace(anonymous_id: str) -> dict[str, Any] | None:
+def _sqlite_read_victim_workspace(anonymous_id: str) -> dict[str, Any] | None:
     with _connect() as connection:
         profile_row = connection.execute(
             "SELECT payload FROM victim_profiles WHERE anonymous_id = ?",
@@ -840,7 +842,7 @@ def read_victim_workspace(anonymous_id: str) -> dict[str, Any] | None:
     }
 
 
-def update_victim_language(anonymous_id: str, language: str, actor_id: str) -> dict[str, Any] | None:
+def _sqlite_update_victim_language(anonymous_id: str, language: str, actor_id: str) -> dict[str, Any] | None:
     firestore_snapshots: list[tuple[Any, dict[str, Any] | None]] = []
     try:
         with _connect() as connection:
@@ -896,7 +898,7 @@ def update_victim_language(anonymous_id: str, language: str, actor_id: str) -> d
     return profile
 
 
-def create_victim_checkin(
+def _sqlite_create_victim_checkin(
     anonymous_id: str,
     entry: dict[str, Any],
     analysis: dict[str, Any],
@@ -1010,7 +1012,7 @@ def create_victim_checkin(
     return workspace
 
 
-def create_support_request(
+def _sqlite_create_support_request(
     anonymous_id: str, request: dict[str, Any], actor_id: str
 ) -> list[dict[str, Any]] | None:
     firestore_snapshots: list[tuple[Any, dict[str, Any] | None]] = []
@@ -1083,7 +1085,7 @@ def create_support_request(
     return [json.loads(row["payload"]) for row in rows]
 
 
-def reset_victim_workspace(anonymous_id: str, actor_id: str) -> bool:
+def _sqlite_reset_victim_workspace(anonymous_id: str, actor_id: str) -> bool:
     firestore_snapshots: list[tuple[Any, dict[str, Any] | None]] = []
     try:
         with _connect() as connection:
@@ -1168,3 +1170,135 @@ def reset_victim_workspace(anonymous_id: str, actor_id: str) -> bool:
         _compensate_firestore_changes(firestore_snapshots)
         raise
     return True
+
+
+def _uses_firestore() -> bool:
+    return (
+        os.getenv("MANASRAKSHA_PERSISTENCE", "").strip().casefold() == "firestore"
+        or bool(os.getenv("K_SERVICE"))
+    )
+
+
+def _dispatch(name: str, *args: Any, **kwargs: Any) -> Any:
+    if _uses_firestore():
+        return getattr(firestore_database, name)(*args, **kwargs)
+    return globals()[f"_sqlite_{name}"](*args, **kwargs)
+
+
+def initialize_database() -> None:
+    _dispatch("initialize_database")
+
+
+def read_state() -> dict[str, Any]:
+    return _dispatch("read_state")
+
+
+def update_state(
+    mutator: Callable[[dict[str, Any]], StateT],
+    *,
+    actor_id: str,
+    actor_role: str,
+    action: str,
+    resource_type: str,
+    resource_id: str | None = None,
+) -> StateT:
+    return _dispatch(
+        "update_state",
+        mutator,
+        actor_id=actor_id,
+        actor_role=actor_role,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+    )
+
+
+def record_audit(
+    *,
+    actor_id: str | None,
+    actor_role: str | None,
+    action: str,
+    resource_type: str,
+    resource_id: str | None = None,
+) -> None:
+    _dispatch(
+        "record_audit",
+        actor_id=actor_id,
+        actor_role=actor_role,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+    )
+
+
+def list_audit_events(limit: int = 100) -> list[dict[str, Any]]:
+    return _dispatch("list_audit_events", limit)
+
+
+def create_account(
+    username: str,
+    password_hash: str,
+    role: str,
+    anonymous_id: str | None = None,
+) -> dict[str, Any]:
+    return _dispatch("create_account", username, password_hash, role, anonymous_id)
+
+
+def get_account_by_username(username: str) -> dict[str, Any] | None:
+    return _dispatch("get_account_by_username", username)
+
+
+def get_account_by_id(account_id: str) -> dict[str, Any] | None:
+    return _dispatch("get_account_by_id", account_id)
+
+
+def bootstrap_account(
+    username: str,
+    password_hash: str,
+    role: str,
+    anonymous_id: str | None = None,
+) -> None:
+    _dispatch(
+        "bootstrap_account", username, password_hash, role, anonymous_id
+    )
+
+
+def create_victim_registration(
+    profile: dict[str, Any],
+    case: dict[str, Any],
+    password_hash: str,
+) -> dict[str, Any]:
+    return _dispatch("create_victim_registration", profile, case, password_hash)
+
+
+def read_victim_workspace(anonymous_id: str) -> dict[str, Any] | None:
+    return _dispatch("read_victim_workspace", anonymous_id)
+
+
+def update_victim_language(
+    anonymous_id: str, language: str, actor_id: str
+) -> dict[str, Any] | None:
+    return _dispatch(
+        "update_victim_language", anonymous_id, language, actor_id
+    )
+
+
+def create_victim_checkin(
+    anonymous_id: str,
+    entry: dict[str, Any],
+    analysis: dict[str, Any],
+    actor_id: str,
+) -> dict[str, Any] | None:
+    return _dispatch(
+        "create_victim_checkin", anonymous_id, entry, analysis, actor_id
+    )
+
+
+def create_support_request(
+    anonymous_id: str, request: dict[str, Any], actor_id: str
+) -> list[dict[str, Any]] | None:
+    return _dispatch("create_support_request", anonymous_id, request, actor_id)
+
+
+def reset_victim_workspace(anonymous_id: str, actor_id: str) -> bool:
+    return _dispatch("reset_victim_workspace", anonymous_id, actor_id)

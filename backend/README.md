@@ -2,13 +2,12 @@
 
 ## Database and access control
 
-SQLite stores accounts, anonymous victim profiles, check-ins, wellbeing analysis,
-support requests, counsellor notes, interventions, and audit events in separate
-tables. Existing synthetic case, alert, and aggregate report data remains in the
-SQLite `demo_state` table for compatibility with the current API; note and
-intervention details are joined from their dedicated tables when counsellor
-responses are built. Startup migrates legacy embedded victim and counsellor
-records into the dedicated tables. The database is durable across server restarts.
+Local development defaults to SQLite for accounts, counsellor notes,
+interventions, audit events, and synthetic demo state, while victim workspace
+records are synchronized to Firestore. Cloud Run automatically uses Firestore
+for all persistent application data, including accounts, shared case/report
+state, audit events, and victim workspaces. This avoids reliance on Cloud Run's
+ephemeral local filesystem.
 
 Victim accounts use their generated anonymous ID as the username. Passwords are
 stored as salted PBKDF2-SHA256 hashes. Counsellor and district accounts are
@@ -41,6 +40,14 @@ The sample environment names/password placeholders are described in
 `.env.example`; that file is a template and is not loaded automatically. The
 database defaults to `manasraksha_demo.db` beside the backend source. Set
 `MANASRAKSHA_DB_PATH` before startup to use another persistent SQLite file.
+For local development, Firestore credentials can be supplied through
+`FIREBASE_SERVICE_ACCOUNT_JSON`, `GOOGLE_APPLICATION_CREDENTIALS`, or the
+default local path `backend/secrets/firebase-service-account.json`; never
+commit the service-account file. On Cloud Run, attach a runtime service account
+with Firestore access and set `FIREBASE_PROJECT_ID`; Application Default
+Credentials are used, so no service-account key file is required. Set
+`MANASRAKSHA_PERSISTENCE=firestore` and `MANASRAKSHA_CORS_ORIGINS` for the
+deployed frontend origin.
 
 Sign in at the frontend using the configured usernames/passwords. New victim
 registration creates a distinct profile and account; save its displayed
@@ -73,6 +80,6 @@ Set-Location .\backend
 .\venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The tests use a temporary SQLite database and exercise every existing API
-endpoint, role boundaries, validation failures, audit-event privacy, relational
-record persistence, and restart-style reads.
+The tests use a temporary SQLite database and an isolated in-memory Firestore
+test double. They exercise API workflows, role boundaries, validation failures,
+audit-event privacy, Firestore-backed persistence, and restart-style reads.
