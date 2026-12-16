@@ -43,11 +43,13 @@ database defaults to `manasraksha_demo.db` beside the backend source. Set
 For local development, Firestore credentials can be supplied through
 `FIREBASE_SERVICE_ACCOUNT_JSON`, `GOOGLE_APPLICATION_CREDENTIALS`, or the
 default local path `backend/secrets/firebase-service-account.json`; never
-commit the service-account file. On Render, create a Google Cloud service
-account with the Firestore `roles/datastore.user` role and store its JSON key
-as the private `FIREBASE_SERVICE_ACCOUNT_JSON` environment value. Set
-`FIREBASE_PROJECT_ID`, `MANASRAKSHA_PERSISTENCE=firestore`, and
-`MANASRAKSHA_CORS_ORIGINS` to the deployed frontend origin.
+commit the service-account file. To deploy without Google Cloud Console, create
+or select the project in Firebase Console and generate a key from
+**Project settings → Service accounts → Firebase Admin SDK**. Store the key
+privately in Render as `FIREBASE_SERVICE_ACCOUNT_JSON` or as a Render Secret
+File referenced by `GOOGLE_APPLICATION_CREDENTIALS`. Set `FIREBASE_PROJECT_ID`,
+`MANASRAKSHA_PERSISTENCE=firestore`, and `MANASRAKSHA_CORS_ORIGINS` to the
+deployed frontend origin.
 
 Sign in at the frontend using the configured usernames/passwords. New victim
 registration creates a distinct profile and account; save its displayed

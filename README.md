@@ -372,12 +372,14 @@ setup, Render uses Firestore for **all** persistent backend data. Choose the
 `frontend` GitHub branch for both services; the deployment commit is on that
 branch, while `main` may not contain the latest changes.
 
-1. In Google Cloud Console, select or create a project, enable billing, and
-   create a Firestore database in Native mode.
-2. Create a dedicated Google Cloud service account for the Render API and grant
-   it the `roles/datastore.user` role on the project. Create a JSON key for this
-   service account. This key is sensitive: do not commit it, place it in the
-   repository, or paste it into chat.
+1. In the [Firebase Console](https://console.firebase.google.com/), create or
+   select a Firebase project. Open **Build → Firestore Database**, create a
+   database in Native mode, and choose a location.
+2. In **Project settings → Service accounts**, use **Firebase Admin SDK →
+   Generate new private key** to download a service-account JSON key. This key
+   is sensitive: do not commit it, place it in the repository, or paste it into
+   chat. The backend uses the Admin SDK, so Firestore security rules do not
+   grant browser access.
 3. In Render, create a **Web Service** connected to this GitHub repository:
    - Branch: `frontend`
    - Root Directory: `backend`
@@ -386,7 +388,7 @@ branch, while `main` may not contain the latest changes.
    - Start Command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
 4. In the Render service's **Environment** settings, add:
    - `MANASRAKSHA_PERSISTENCE` = `firestore`
-   - `FIREBASE_PROJECT_ID` = your Google Cloud project ID
+   - `FIREBASE_PROJECT_ID` = your Firebase project ID
    - `FIREBASE_SERVICE_ACCOUNT_JSON` = the full service-account JSON, stored as
      a private/secret environment value in Render
    - `MANASRAKSHA_SECRET_KEY` = a unique random value of at least 32 characters
