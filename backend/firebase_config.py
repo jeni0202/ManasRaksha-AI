@@ -1,4 +1,4 @@
-"""Lazy Firebase Admin configuration for local development and Cloud Run."""
+"""Lazy Firebase Admin configuration for local and hosted deployments."""
 
 import json
 import os

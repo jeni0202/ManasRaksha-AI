@@ -4,10 +4,10 @@
 
 Local development defaults to SQLite for accounts, counsellor notes,
 interventions, audit events, and synthetic demo state, while victim workspace
-records are synchronized to Firestore. Cloud Run automatically uses Firestore
-for all persistent application data, including accounts, shared case/report
-state, audit events, and victim workspaces. This avoids reliance on Cloud Run's
-ephemeral local filesystem.
+records are synchronized to Firestore. Set `MANASRAKSHA_PERSISTENCE=firestore`
+on Render to use Firestore for all persistent application data, including
+accounts, shared case/report state, audit events, and victim workspaces. This
+avoids relying on the hosting service's local filesystem.
 
 Victim accounts use their generated anonymous ID as the username. Passwords are
 stored as salted PBKDF2-SHA256 hashes. Counsellor and district accounts are
@@ -43,11 +43,11 @@ database defaults to `manasraksha_demo.db` beside the backend source. Set
 For local development, Firestore credentials can be supplied through
 `FIREBASE_SERVICE_ACCOUNT_JSON`, `GOOGLE_APPLICATION_CREDENTIALS`, or the
 default local path `backend/secrets/firebase-service-account.json`; never
-commit the service-account file. On Cloud Run, attach a runtime service account
-with Firestore access and set `FIREBASE_PROJECT_ID`; Application Default
-Credentials are used, so no service-account key file is required. Set
-`MANASRAKSHA_PERSISTENCE=firestore` and `MANASRAKSHA_CORS_ORIGINS` for the
-deployed frontend origin.
+commit the service-account file. On Render, create a Google Cloud service
+account with the Firestore `roles/datastore.user` role and store its JSON key
+as the private `FIREBASE_SERVICE_ACCOUNT_JSON` environment value. Set
+`FIREBASE_PROJECT_ID`, `MANASRAKSHA_PERSISTENCE=firestore`, and
+`MANASRAKSHA_CORS_ORIGINS` to the deployed frontend origin.
 
 Sign in at the frontend using the configured usernames/passwords. New victim
 registration creates a distinct profile and account; save its displayed
